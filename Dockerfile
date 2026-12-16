@@ -11,10 +11,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN addgroup --system app && adduser --system --ingroup app app \
-    && mkdir -p /data && chown -R app:app /app /data
-
-USER app
+# /data is where the persistent SQLite volume is mounted. The container runs
+# as root so that a freshly attached volume is always writable.
+RUN mkdir -p /data
 
 ENV HOST=0.0.0.0 \
     PORT=8000 \
@@ -23,4 +22,4 @@ ENV HOST=0.0.0.0 \
 VOLUME ["/data"]
 EXPOSE 8000
 
-CMD ["sh", "-c", "gunicorn --worker-class gthread --workers 1 --threads 32 --bind 0.0.0.0:${PORT} app:app"]
+CMD ["sh", "-c", "exec gunicorn --worker-class gthread --workers 1 --threads 32 --bind 0.0.0.0:${PORT:-8000} --access-logfile - app:app"]

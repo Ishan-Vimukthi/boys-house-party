@@ -57,7 +57,7 @@ The free ngrok URL changes when you restart the tunnel. Everyone must open the s
 
 ### Hosting it permanently
 
-For a hosted deployment use a Linux host with an **always-on process** and **persistent storage**. A serverless/sleeping free host will lose playback timing and an ephemeral filesystem loses the database on restart.
+For a hosted deployment use a Linux host with a public URL and **persistent storage**. A service that sleeps when idle can still work: the SSE heartbeat keeps it awake while someone has the room open, and the 6:00 AM reset catches up on the next wake. For an exact 6:00 AM reset when nobody is connected, keep the service awake.
 
 The included `Procfile` and `Dockerfile` run the app with Gunicorn, one worker and a thread pool big enough for the event streams:
 
@@ -73,6 +73,27 @@ Docker:
 docker build -t boys-house-party .
 docker run -d --name boys-house-party -p 8000:8000 -v bhp_data:/data boys-house-party
 ```
+
+### Deploy free on Railway (PC can be off)
+
+Railway's **Free** plan can run this app remotely with a persistent volume and a public HTTPS domain. As of December 2026 the plan includes **$5 of usage per month with no credit card**, one project with up to three services, and one 0.5 GB volume. Free services sleep after 5–10 minutes without outbound traffic and wake on the next request. Check the [Railway Free plan](https://docs.railway.com/pricing/free-plan) for the latest limits.
+
+1. Sign in at [railway.com](https://railway.com) with GitHub and create a new project → **Deploy from GitHub repo** → choose this repository. The included Dockerfile and `railway.json` tell Railway how to build and health-check the app.
+2. Open the service's **Variables** and add:
+
+   ```text
+   DATABASE_PATH=/data/boys_house_party.sqlite3
+   TRUST_PROXY_HOPS=1
+   ```
+
+   `QUEUE_TIMEZONE` and `QUEUE_RESET_HOUR` are optional if you want something other than 6:00 AM Sri Lanka time.
+
+3. Right-click the service → **Attach Volume** and set the mount path to **`/data`**. This is what makes the queue and database survive restarts. Attach it before adding songs to production.
+4. Open **Settings → Networking → Public Networking → Generate Domain** and pick the port Railway injected into `PORT` (the app listens on `0.0.0.0:$PORT`). Use the generated `https://….up.railway.app` URL. No custom domain is required.
+5. Open `/api/health` on the new URL. It should return `"status":"ok"` and `"scheduler_running":true`. Add a test track and open the same URL on a phone to confirm the room is shared.
+6. New Railway accounts start on a 30-day trial. After the trial, open **Plans** and switch the workspace to **Free**, then redeploy. The Free plan's $5 usage credit resets each billing cycle; if it runs out, the service pauses until the next cycle.
+
+While anyone has the room open, `/api/events` sends a state snapshot every few seconds, which counts as outbound traffic and keeps the Free service awake. If everyone leaves, it sleeps; volume data is kept and the next visitor wakes it. If nobody is connected at 6:00 AM, the reset happens on that first wake (and still before the next song is played). To keep it awake 24/7 for an exact 6:00 AM reset, add a free uptime monitor that requests `/api/health` every five minutes.
 
 ## Sinhala quick guide
 
