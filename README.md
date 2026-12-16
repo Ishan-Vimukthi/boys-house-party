@@ -59,7 +59,7 @@ The free ngrok URL changes when you restart the tunnel. Everyone must open the s
 
 For a hosted deployment use a Linux host with a public URL and **persistent storage**. A service that sleeps when idle can still work: the SSE heartbeat keeps it awake while someone has the room open, and the 6:00 AM reset catches up on the next wake. For an exact 6:00 AM reset when nobody is connected, keep the service awake.
 
-The included `Procfile` and `Dockerfile` run the app with Gunicorn, one worker and a thread pool big enough for the event streams:
+The included `Dockerfile` runs the app with Gunicorn, one worker and a thread pool big enough for the event streams:
 
 ```bash
 gunicorn --worker-class gthread --workers 1 --threads 32 --bind 0.0.0.0:$PORT app:app
@@ -209,7 +209,7 @@ The UI was also checked in real headless Chrome with two independent browser con
 ├── docs/screenshots/               # live UI captures
 ├── requirements.txt / requirements-dev.txt
 ├── .env.example
-├── Procfile / Dockerfile
+├── Dockerfile
 └── README.md
 ```
 
