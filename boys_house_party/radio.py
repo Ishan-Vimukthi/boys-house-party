@@ -457,37 +457,45 @@ class RadioService:
             for row in top_song_rows
         ]
         share_rows = connection.execute(
-            "SELECT COALESCE(u.display_name, e.display_name) AS name, e.youtube_id "
-            "FROM song_share_events e LEFT JOIN users u ON u.id = e.user_id "
+            "SELECT u.id AS user_id, u.display_name AS name, e.youtube_id, "
+            "e.shared_at_ms "
+            "FROM song_share_events e JOIN users u ON u.id = e.user_id "
             "WHERE e.shared_at_ms >= ?",
             (week_cutoff,),
         ).fetchall()
-        profiles: dict[str, dict] = {}
+        profiles: dict[int, dict] = {}
         for row in share_rows:
+            user_id = int(row["user_id"])
             name = str(row["name"] or "Listener").strip() or "Listener"
             entry = profiles.setdefault(
-                name.casefold(), {"name": name, "songs": set()}
+                user_id,
+                {"name": name, "songs": set(), "last_shared_at_ms": 0},
             )
             entry["name"] = name
             entry["songs"].add(row["youtube_id"])
+            entry["last_shared_at_ms"] = max(
+                int(entry["last_shared_at_ms"]), int(row["shared_at_ms"])
+            )
+        for entry in profiles.values():
+            entry["likes"] = sum(
+                weekly_likes.get(youtube_id, 0) for youtube_id in entry["songs"]
+            )
+        ordered_profiles = sorted(
+            profiles.values(),
+            key=lambda entry: (
+                -entry["likes"],
+                -entry["last_shared_at_ms"],
+                entry["name"].casefold(),
+            ),
+        )
         top_profiles = [
             {
                 "name": entry["name"],
-                "likes": sum(
-                    weekly_likes.get(youtube_id, 0) for youtube_id in entry["songs"]
-                ),
+                "likes": entry["likes"],
                 "shares": len(entry["songs"]),
             }
-            for entry in profiles.values()
+            for entry in ordered_profiles[:4]
         ]
-        top_profiles.sort(
-            key=lambda entry: (
-                -entry["likes"],
-                -entry["shares"],
-                entry["name"].casefold(),
-            )
-        )
-        top_profiles = top_profiles[:4]
         return {
             "server_time_ms": now,
             "revision": int(state["revision"]),

@@ -367,10 +367,12 @@ def test_legacy_database_is_migrated_without_losing_its_queue(tmp_path):
         assert queue[0]["youtube_id"] == "legacyvid01"
         assert connection.execute("SELECT revision FROM room_state WHERE id = 1").fetchone()[0] == 7
         assert connection.execute("SELECT COUNT(*) FROM songs").fetchone()[0] == 1
-        event = connection.execute("SELECT * FROM song_share_events").fetchone()
-        assert event["display_name"] == "Ishan" and event["user_id"] is None
-        assert connection.execute("SELECT COUNT(*) FROM song_share_events").fetchone()[0] == 1
+        # Anonymous-era shares are not placed on the account-only Top Profiles board.
+        assert connection.execute("SELECT COUNT(*) FROM song_share_events").fetchone()[0] == 0
         assert connection.execute("SELECT value FROM meta WHERE key = 'legacy_activity_backfill_v1'").fetchone()[0] == "1"
+        assert connection.execute(
+            "SELECT value FROM meta WHERE key = 'legacy_share_events_removed_v1'"
+        ).fetchone()[0] == "1"
         assert connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
     finally:
         connection.close()
@@ -378,6 +380,106 @@ def test_legacy_database_is_migrated_without_losing_its_queue(tmp_path):
     first_secret = get_or_create_secret(str(database))
     assert len(first_secret) == 64
     assert get_or_create_secret(str(database)) == first_secret
+
+
+def test_top_profiles_show_registered_sharers_only_and_rank_by_hearts(
+    app, new_user_client, clock, fake_metadata
+):
+    kasun = new_user_client("Kasun")
+    nimal = new_user_client("Nimal")
+    tharindu = new_user_client("Tharindu")
+    add(kasun, vid(1))
+    add(nimal, vid(2))
+    add(tharindu, vid(3))
+
+    # Simulate an anonymous name left behind by the old migration. It must never
+    # appear in Top Profiles, even while its song/queue row still exists.
+    connection = connect(app.config["DATABASE_PATH"])
+    try:
+        connection.execute(
+            "INSERT INTO song_share_events "
+            "(user_id, display_name, youtube_id, shared_at_ms) VALUES (NULL, ?, ?, ?)",
+            ("Youtube Music", "legacyvid01", clock.now_ms),
+        )
+    finally:
+        connection.close()
+    unliked = kasun.get("/api/state").get_json()
+    listed = [entry["name"] for entry in unliked["top_profiles"]]
+    assert listed == ["Kasun", "Nimal", "Tharindu"]
+    assert "Youtube Music" not in listed
+    assert all(entry["likes"] == 0 for entry in unliked["top_profiles"])
+
+    # Put real hearts on the songs: Kasun's song gets two, Nimal's gets one.
+    for liker in (nimal, tharindu):
+        assert liker.post(f"/api/songs/{vid(1)}/like", json={}).status_code == 200
+    assert kasun.post(f"/api/songs/{vid(2)}/like", json={}).status_code == 200
+    state = tharindu.get("/api/state").get_json()
+    assert [entry["name"] for entry in state["top_profiles"]] == [
+        "Kasun",
+        "Nimal",
+        "Tharindu",
+    ]
+    assert [entry["likes"] for entry in state["top_profiles"]] == [2, 1, 0]
+    assert len(state["top_profiles"]) == 3
+
+
+def test_top_profiles_ties_go_to_the_most_recent_sharer(
+    app, new_user_client, clock, fake_metadata
+):
+    ama = new_user_client("Ama")
+    bimal = new_user_client("Bimal")
+    add(ama, vid(1))
+    clock.advance(1000)
+    add(bimal, vid(2))
+    state = ama.get("/api/state").get_json()
+    assert [entry["name"] for entry in state["top_profiles"]] == ["Bimal", "Ama"]
+    assert [entry["likes"] for entry in state["top_profiles"]] == [0, 0]
+
+
+def test_leaderboard_cleanup_removes_only_anonymous_share_rows(tmp_path):
+    database = tmp_path / "leaderboard-cleanup.sqlite3"
+    init_db(str(database))
+    connection = connect(database)
+    try:
+        connection.execute(
+            "INSERT INTO users "
+            "(username, display_name, email, password_hash, role, "
+            "created_at_ms, updated_at_ms) VALUES "
+            "('kasun', 'Kasun', NULL, 'test-hash', 'user', 1000, 1000)"
+        )
+        user_id = connection.execute(
+            "SELECT id FROM users WHERE username = 'kasun'"
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO song_share_events "
+            "(user_id, display_name, youtube_id, shared_at_ms) VALUES "
+            "(NULL, 'Youtube Music', 'legacyvid01', 1000), "
+            "(?, 'Kasun', 'realvid0001', 1000)",
+            (user_id,),
+        )
+        # Pretend this database was migrated by the build that still copied
+        # anonymous names onto the board; deleting the marker re-arms cleanup.
+        connection.execute(
+            "DELETE FROM meta WHERE key = 'legacy_share_events_removed_v1'"
+        )
+    finally:
+        connection.close()
+
+    init_db(str(database))
+    init_db(str(database))
+    connection = connect(database)
+    try:
+        rows = connection.execute(
+            "SELECT user_id, display_name FROM song_share_events"
+        ).fetchall()
+        assert [(row["user_id"], row["display_name"]) for row in rows] == [
+            (user_id, "Kasun")
+        ]
+        assert connection.execute(
+            "SELECT value FROM meta WHERE key = 'legacy_share_events_removed_v1'"
+        ).fetchone()[0] == "1"
+    finally:
+        connection.close()
 
 
 def test_password_hashes_never_appear_in_responses(admin_client):

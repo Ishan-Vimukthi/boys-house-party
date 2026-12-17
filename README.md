@@ -20,7 +20,7 @@ The room also has a rolling **7-day Top Profiles / Top Song** board powered by r
 - **Admin moderation** — the host sees **Skip current**, **Clear queue**, and a delete button on each queue row. Skip moves the room to the next track immediately (the skipped track stays in the queue for later). Delete removes a track; deleting the current one moves playback on. Clear wipes the queue, stops playback, and posts a notice. All admin routes are enforced server-side with the `admin` role.
 - **Everyone hears the same thing** — playback follows the server's room clock. People who join halfway through a song or reload the page are placed at the correct position. The track advances and loops on its own.
 - **No skipping for normal users** — their UI has no skip, delete, pause, seek, or clear controls. The only automatic exception is an unplayable video (YouTube embedding blocked, removed, etc.), described below.
-- **Weekly likes** — every listener can heart a song once per week. **Top Song** is the most-liked songs in the last 7 days. **Top Profiles** ranks people by likes received on songs they shared during that week (ties go to more songs shared). Both are real data — no hardcoded chart numbers.
+- **Weekly likes** — every listener can heart a song once per week. **Top Song** is the most-liked songs in the last 7 days. **Top Profiles** lists registered accounts that shared a song during that week, ranked by the likes those songs received (ties go to the most recent share, then name). Anonymous pre-login shares never appear. Both charts are real data — no hardcoded numbers or placeholder names.
 - **24H Public Chat** — signed-in listeners can post short messages (240 characters max) to the room. Each message disappears 24 hours after it was posted. Messages are rate-limited to 5 in 10 seconds per account.
 - **6:00 AM daily reset** — the whole queue is cleared at 6:00 AM in `Asia/Colombo` by default. If the server was off at 6:00, the next start catches up. Users, weekly likes, songs, and chat are stored separately, so the daily queue reset does not wipe them.
 - **Live room presence** — the header shows how many open browsers are listening. State changes from adds, likes, chat and admin actions arrive over server-sent events (SSE), with polling as a fallback.
@@ -107,7 +107,7 @@ The service sleeps after a few idle minutes on Railway's Free plan and wakes on 
 3. Log වුණාට පස්සේ YouTube link එක paste කරලා **Add to the queue** ඔබන්න. ගීතයට ඔබේ account name එකම ස්වයංක්‍රීයව යෙදෙනවා.
 4. ශබ්දය එන්නේ නැත්නම් album art එකේ **Tap to listen live** එකක් ඔබන්න. Browser එකට එක page load එකකට එක tap එකක් ඕන.
 5. **Admin** ට පමණක් **Skip current**, **Clear queue**, සහ queue row එකක delete button පේනවා. සාමාන්‍ය user ට skip/delete පේන්නෙ නැහැ; server එකෙනුත් block වෙනවා.
-6. ගීතයක් හදවතින් like කරන්න පුළුවන් (එක user එකකට එක වතාවක්). **Top Song** සහ **Top Profiles** පෙන්වන්නේ අන්තිම දින 7 ක data.
+6. ගීතයක් හදවතින් like කරන්න පුළුවන් (එක user එකකට එක වතාවක්). **Top Song** සහ **Top Profiles** පෙන්වන්නේ අන්තිම දින 7 ක data. Top Profiles වලට යන්නේ account එකකින් log වෙලා ගීතයක් add කරපු අය විතරයි; පරණ anonymous names පෙන්නන්නේ නැහැ.
 7. **Public Chat** එකේ message යවන්න පුළුවන්. Message එක යවපු පැය 24 ට පස්සේ තනියම delete වෙනවා.
 8. සෑම දිනකම පෙරවරු **6:00 ට** (ශ්‍රී ලංකා වේලාවෙන්) queue එක ස්වයංක්‍රීයව clear වෙනවා. Likes, chat, users සහ weekly charts ඒකෙන් delete වෙන්නෙ නැහැ.
 

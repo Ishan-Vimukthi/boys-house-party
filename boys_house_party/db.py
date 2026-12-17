@@ -130,7 +130,11 @@ def connect(database_path: str) -> sqlite3.Connection:
 
 
 def _backfill_legacy_activity(connection: sqlite3.Connection) -> None:
-    """One-time import of the anonymous-era queue into weekly leaderboards."""
+    """One-time import of the anonymous-era queue into the song catalogue.
+
+    Those old shares had no verified account behind them, so they are kept out
+    of the weekly Top Profiles board. Only registered-user shares qualify there.
+    """
 
     marker = "legacy_activity_backfill_v1"
     done = connection.execute(
@@ -153,10 +157,25 @@ def _backfill_legacy_activity(connection: sqlite3.Connection) -> None:
             "added_by_name = excluded.added_by_name"
         )
         connection.execute(
-            "INSERT INTO song_share_events "
-            "(user_id, display_name, youtube_id, shared_at_ms) "
-            "SELECT shared_by_user_id, shared_by, youtube_id, added_at_ms FROM queue_items"
+            "INSERT INTO meta (key, value) VALUES (?, '1') "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (marker,),
         )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def _remove_legacy_share_events(connection: sqlite3.Connection) -> None:
+    """Drop anonymous-era shares that an earlier build put on the profile board."""
+
+    marker = "legacy_share_events_removed_v1"
+    if connection.execute("SELECT 1 FROM meta WHERE key = ?", (marker,)).fetchone() is not None:
+        return
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute("DELETE FROM song_share_events WHERE user_id IS NULL")
         connection.execute(
             "INSERT INTO meta (key, value) VALUES (?, '1') "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -220,5 +239,6 @@ def init_db(database_path: str) -> None:
                 "ALTER TABLE queue_items ADD COLUMN shared_by_user_id INTEGER"
             )
         _backfill_legacy_activity(connection)
+        _remove_legacy_share_events(connection)
     finally:
         connection.close()
