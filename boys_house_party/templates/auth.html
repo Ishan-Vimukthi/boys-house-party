@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boys House Party — Join the room</title>
+  <meta name="description" content="Sign in to Boys House Party and join one shared office radio queue.">
+  <meta name="theme-color" content="#090a0e">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+  <script>window.__BHP_BOOT__ = {{ boot|tojson }};</script>
+  <script src="{{ url_for('static', filename='js/auth.js') }}" defer></script>
+</head>
+<body class="auth-page">
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-one"></span>
+    <span class="orb orb-two"></span>
+    <span class="orb orb-three"></span>
+    <span class="bg-grid"></span>
+  </div>
+
+  <main class="auth-shell">
+    <section class="auth-showcase" aria-label="Boys House Party">
+      <a class="brand" href="/" aria-label="Boys House Party home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="brand-copy">
+          <strong>Boys House Party</strong>
+          <small>The shared radio</small>
+        </span>
+      </a>
+
+      <div class="auth-showcase-copy">
+        <p class="eyebrow">
+          <span class="eyebrow-spark" aria-hidden="true"></span>
+          THE OFFICE SOUNDTRACK
+          <span class="eyebrow-sep" aria-hidden="true">/</span>
+          <span>ONE QUEUE, EVERY SCREEN</span>
+        </p>
+        <h1>
+          <span>Boys House</span>
+          <em>Party</em>
+        </h1>
+        <p class="auth-lede">
+          One shared queue. Every screen in sync. Drop a YouTube link and let the whole house hear it
+          <strong>— no skipping, no queue-jumping.</strong>
+        </p>
+        <div class="auth-chips" aria-label="Room features">
+          <span class="auth-chip"><i aria-hidden="true"></i> Live shared radio</span>
+          <span class="auth-chip"><i aria-hidden="true"></i> One queue for everyone</span>
+          <span class="auth-chip"><i aria-hidden="true"></i> Fresh start at 6:00 AM</span>
+        </div>
+      </div>
+
+      <div class="hero-sticker auth-sticker" aria-hidden="true">
+        <span class="sticker-kicker">HOUSE RADIO</span>
+        <span class="sticker-big">NO<br>SKIPS.</span>
+        <span class="sticker-small">just good<br>vibes</span>
+        <svg class="sticker-spark" viewBox="0 0 40 40" focusable="false">
+          <path d="M20 0c1.3 12.2 7.8 18.7 20 20-12.2 1.3-18.7 7.8-20 20C18.7 27.8 12.2 21.3 0 20 12.2 18.7 18.7 12.2 20 0Z"/>
+        </svg>
+      </div>
+
+      <p class="auth-foot">Built for the boys in the office <span aria-hidden="true">·</span> One room. One song.</p>
+    </section>
+
+    <section class="auth-panel" aria-label="Account access">
+      <div class="auth-card glass-card">
+        <div class="auth-card-head">
+          <p class="card-kicker" id="auth-kicker">WELCOME BACK</p>
+          <h2 id="auth-title">Sign in to the room</h2>
+          <p id="auth-sub">Use your account to add songs, chat and react with the house.</p>
+        </div>
+
+        <div class="auth-tabs" id="auth-tabs" role="tablist" aria-label="Account options">
+          <button class="auth-tab is-active" id="tab-signin" type="button" role="tab" aria-selected="true" aria-controls="signin-form">Sign in</button>
+          <button class="auth-tab" id="tab-register" type="button" role="tab" aria-selected="false" aria-controls="register-form">Create account</button>
+        </div>
+
+        <form class="auth-form" id="signin-form" novalidate>
+          <div class="field">
+            <label for="signin-identifier">Username or email</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="8" r="3.7"/>
+                <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>
+              </svg>
+              <input id="signin-identifier" name="identifier" type="text" placeholder="Your username or email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="signin-password">Password</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="5" y="10.5" width="14" height="10" rx="3"/>
+                <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/>
+              </svg>
+              <input id="signin-password" name="password" type="password" placeholder="Your password" autocomplete="current-password" required>
+            </div>
+          </div>
+          <p class="auth-error" id="signin-error" role="alert" hidden></p>
+          <button class="auth-submit" id="signin-submit" type="submit">
+            <span class="auth-submit-label">Sign in</span>
+            <span class="spinner" aria-hidden="true"></span>
+            <svg class="auth-submit-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M5 12h14M13 6l6 6-6 6"/>
+            </svg>
+          </button>
+        </form>
+
+        <form class="auth-form" id="register-form" novalidate hidden>
+          <div class="field">
+            <label for="register-display-name">Your name</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="8" r="3.7"/>
+                <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>
+              </svg>
+              <input id="register-display-name" name="display_name" type="text" maxlength="32" placeholder="Shown on your songs" autocomplete="name" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="register-username">Username</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M16 8v5a3 3 0 0 0 5-2.5A9 9 0 1 0 17 20"/>
+              </svg>
+              <input id="register-username" name="username" type="text" minlength="3" maxlength="24" placeholder="e.g. kasun" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="register-email">Email <span class="optional">optional</span></label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="3" y="5" width="18" height="14" rx="3"/>
+                <path d="m4 7 8 6 8-6"/>
+              </svg>
+              <input id="register-email" name="email" type="email" placeholder="you@example.com" autocomplete="email" autocapitalize="none" spellcheck="false">
+            </div>
+          </div>
+          <div class="field">
+            <label for="register-password">Password</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="5" y="10.5" width="14" height="10" rx="3"/>
+                <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/>
+              </svg>
+              <input id="register-password" name="password" type="password" minlength="8" maxlength="128" placeholder="At least 8 characters" autocomplete="new-password" required>
+            </div>
+          </div>
+          <p class="auth-error" id="register-error" role="alert" hidden></p>
+          <button class="auth-submit" id="register-submit" type="submit">
+            <span class="auth-submit-label">Create my account</span>
+            <span class="spinner" aria-hidden="true"></span>
+            <svg class="auth-submit-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M5 12h14M13 6l6 6-6 6"/>
+            </svg>
+          </button>
+        </form>
+
+        <form class="auth-form" id="setup-form" novalidate hidden>
+          <div class="setup-note">
+            <strong>One-time host setup</strong>
+            <p>Create the admin account with your details. Everyone else who signs up afterwards gets a normal user account.</p>
+          </div>
+          <div class="field">
+            <label for="setup-display-name">Admin name</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="8" r="3.7"/>
+                <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>
+              </svg>
+              <input id="setup-display-name" name="display_name" type="text" maxlength="32" value="Ishan" autocomplete="name" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="setup-username">Admin username</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M16 8v5a3 3 0 0 0 5-2.5A9 9 0 1 0 17 20"/>
+              </svg>
+              <input id="setup-username" name="username" type="text" minlength="3" maxlength="24" value="ishan" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="setup-email">Email <span class="optional">optional</span></label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="3" y="5" width="18" height="14" rx="3"/>
+                <path d="m4 7 8 6 8-6"/>
+              </svg>
+              <input id="setup-email" name="email" type="email" placeholder="you@example.com" autocomplete="email" autocapitalize="none" spellcheck="false">
+            </div>
+          </div>
+          <div class="field">
+            <label for="setup-password">Admin password</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="5" y="10.5" width="14" height="10" rx="3"/>
+                <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/>
+              </svg>
+              <input id="setup-password" name="password" type="password" minlength="8" maxlength="128" placeholder="At least 8 characters" autocomplete="new-password" required>
+            </div>
+          </div>
+          <p class="auth-error" id="setup-error" role="alert" hidden></p>
+          <button class="auth-submit" id="setup-submit" type="submit">
+            <span class="auth-submit-label">Create admin account</span>
+            <span class="spinner" aria-hidden="true"></span>
+            <svg class="auth-submit-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M5 12h14M13 6l6 6-6 6"/>
+            </svg>
+          </button>
+        </form>
+
+        <p class="auth-privacy" id="auth-privacy">No email needed. Your session stays on this browser, and your display name shows on every song you add.</p>
+      </div>
+    </section>
+  </main>
+
+  <noscript>
+    <div class="noscript">Boys House Party needs JavaScript to sign you in. Please enable it and reload.</div>
+  </noscript>
+</body>
+</html>

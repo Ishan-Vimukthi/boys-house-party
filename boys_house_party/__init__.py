@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import atexit
 import os
+from datetime import timedelta
 
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .db import init_db
+from .auth import auth_bp
+from .db import get_or_create_secret, init_db
 from .radio import RadioError, RadioService
 from .routes import bp
 from .scheduler import TickScheduler
@@ -69,6 +71,11 @@ def create_app(test_config: dict | None = None, *, clock=None) -> Flask:
         TRUST_PROXY_HOPS=_env_int("TRUST_PROXY_HOPS", 0),
         ERROR_SKIP_REPORTS=_env_int("ERROR_SKIP_REPORTS", 2),
         ERROR_SKIP_GRACE_MS=_env_int("ERROR_SKIP_GRACE_MS", 8000),
+        SEND_FILE_MAX_AGE_DEFAULT=0,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_NAME="bhp_session",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
     )
     if test_config:
         app.config.update(test_config)
@@ -76,11 +83,23 @@ def create_app(test_config: dict | None = None, *, clock=None) -> Flask:
     hops = int(app.config["TRUST_PROXY_HOPS"])
     if hops > 0:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)
+    explicit_secure = None
+    if test_config and "SESSION_COOKIE_SECURE" in test_config:
+        explicit_secure = bool(test_config["SESSION_COOKIE_SECURE"])
+    elif os.environ.get("SESSION_COOKIE_SECURE") not in (None, ""):
+        explicit_secure = _env_bool("SESSION_COOKIE_SECURE", hops > 0)
+    app.config["SESSION_COOKIE_SECURE"] = (
+        hops > 0 if explicit_secure is None else explicit_secure
+    )
 
     database_path = os.path.abspath(str(app.config["DATABASE_PATH"]))
     app.config["DATABASE_PATH"] = database_path
     os.makedirs(os.path.dirname(database_path), exist_ok=True)
     init_db(database_path)
+    if not app.config.get("SECRET_KEY"):
+        app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or get_or_create_secret(
+            database_path
+        )
 
     radio = RadioService(
         database_path,
@@ -96,6 +115,7 @@ def create_app(test_config: dict | None = None, *, clock=None) -> Flask:
         atexit.register(scheduler.stop)
 
     app.register_blueprint(bp)
+    app.register_blueprint(auth_bp)
 
     @app.after_request
     def add_response_headers(response):

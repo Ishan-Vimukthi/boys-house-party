@@ -7,10 +7,7 @@
   <meta name="description" content="One shared queue. Every screen in sync. Add a YouTube link and let the whole house hear it — no skipping, no queue-jumping.">
   <meta name="theme-color" content="#090a0e">
   <meta name="color-scheme" content="dark">
-  <meta property="og:title" content="Boys House Party — Your shared office radio">
-  <meta property="og:description" content="One shared queue. Every screen in sync. No skips, just vibes.">
-  <meta property="og:type" content="website">
-  <meta property="og:image" content="{{ url_for('static', filename='img/og-image.jpg', _external=True) }}">
+  <meta name="robots" content="noindex">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,16 +29,14 @@
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/" aria-label="Boys House Party home">
-        <span class="brand-mark" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i>
-        </span>
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="brand-copy">
           <strong>Boys House Party</strong>
           <small>The shared radio</small>
         </span>
       </a>
 
-      <div class="header-status" aria-label="Room status">
+      <div class="header-status" aria-label="Room status and account">
         <span class="status-pill on-air-pill" id="on-air-pill">
           <i aria-hidden="true"></i>
           <span id="on-air-label">STANDBY</span>
@@ -54,6 +49,16 @@
           </svg>
           <span><strong id="listener-count">1</strong><span class="listeners-word"> listening</span></span>
         </span>
+        <button class="user-chip" id="user-chip" type="button" aria-label="Account settings">
+          <span class="avatar user-chip-avatar" id="user-chip-avatar" aria-hidden="true">?</span>
+          <span class="user-chip-copy">
+            <strong id="user-chip-name">Listener</strong>
+            <small id="user-chip-role">USER</small>
+          </span>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="m7 9 5 5 5-5"/>
+          </svg>
+        </button>
       </div>
     </div>
   </header>
@@ -82,17 +87,30 @@
         </p>
       </div>
 
-      <div class="hero-sticker" aria-hidden="true">
-        <span class="sticker-kicker">HOUSE RADIO</span>
-        <span class="sticker-big">NO<br>SKIPS.</span>
-        <span class="sticker-small">just good<br>vibes</span>
-        <svg class="sticker-spark" viewBox="0 0 40 40" focusable="false">
-          <path d="M20 0c1.3 12.2 7.8 18.7 20 20-12.2 1.3-18.7 7.8-20 20C18.7 27.8 12.2 21.3 0 20 12.2 18.7 18.7 12.2 20 0Z"/>
-        </svg>
+      <div class="hero-side">
+        <div class="hero-countdown">
+          <p class="card-kicker">DAILY REFRESH</p>
+          <h2 id="reset-title">A clean slate at <span id="reset-hour-label">6:00 AM.</span></h2>
+          <div class="countdown" aria-label="Time until the next queue reset">
+            <div class="countdown-unit"><strong id="reset-hours">00</strong><span>HRS</span></div>
+            <i aria-hidden="true">:</i>
+            <div class="countdown-unit"><strong id="reset-minutes">00</strong><span>MIN</span></div>
+            <i aria-hidden="true">:</i>
+            <div class="countdown-unit"><strong id="reset-seconds">00</strong><span>SEC</span></div>
+          </div>
+        </div>
+        <div class="hero-sticker" aria-hidden="true">
+          <span class="sticker-kicker">HOUSE RADIO</span>
+          <span class="sticker-big">NO<br>SKIPS.</span>
+          <span class="sticker-small">just good<br>vibes</span>
+          <svg class="sticker-spark" viewBox="0 0 40 40" focusable="false">
+            <path d="M20 0c1.3 12.2 7.8 18.7 20 20-12.2 1.3-18.7 7.8-20 20C18.7 27.8 12.2 21.3 0 20 12.2 18.7 18.7 12.2 20 0Z"/>
+          </svg>
+        </div>
       </div>
     </section>
 
-    <section class="radio-grid" aria-label="Now playing and add a song">
+    <section class="radio-grid" aria-label="Now playing, add a song, and top profiles">
       <article class="player-card glass-card reveal" aria-labelledby="now-title">
         <div class="art-stage" id="art-stage">
           <div class="vinyl" aria-hidden="true"><span></span></div>
@@ -144,9 +162,17 @@
           <div class="now-text">
             <h2 class="now-title" id="now-title">The room is quiet&hellip; for now.</h2>
             <p class="now-channel" id="now-channel">Add a YouTube link and kick things off.</p>
-            <div class="now-byline" id="now-byline" hidden>
-              <span class="avatar" id="now-avatar" aria-hidden="true">?</span>
-              <span>Shared by <strong id="now-sharer"></strong></span>
+            <div class="now-byline-row">
+              <div class="now-byline" id="now-byline" hidden>
+                <span class="avatar" id="now-avatar" aria-hidden="true">?</span>
+                <span>Shared by <strong id="now-sharer"></strong></span>
+              </div>
+              <button class="like-button now-like-button" id="now-like-button" type="button" aria-label="Like this song" aria-pressed="false" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M20.8 5.8a5.4 5.4 0 0 0-7.6 0L12 7l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 22l8.8-8.6a5.4 5.4 0 0 0 0-7.6Z"/>
+                </svg>
+                <span id="now-like-count">0</span>
+              </button>
             </div>
           </div>
 
@@ -189,78 +215,80 @@
         </div>
       </article>
 
-      <aside class="share-card glass-card reveal reveal-delay-1" aria-labelledby="share-title">
-        <div class="share-topline">
-          <p class="card-kicker">ADD TO THE QUEUE</p>
-          <span class="share-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" focusable="false">
-              <path d="M12 5v14M5 12h14"/>
-            </svg>
-          </span>
-        </div>
-        <h2 id="share-title">What&rsquo;s next on the aux?</h2>
-        <p class="share-sub">Paste a YouTube link. We&rsquo;ll line it up for everyone in the house.</p>
-
-        <form id="add-form" novalidate autocomplete="off">
-          <div class="field" id="name-field">
-            <label for="name-input">Your name</label>
-            <div class="input-shell">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <circle cx="12" cy="8" r="3.7"/>
-                <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>
-              </svg>
-              <input id="name-input" name="name" type="text" maxlength="32" placeholder="e.g. Kasun" autocomplete="nickname" spellcheck="false" required aria-describedby="name-error">
-            </div>
-            <p class="field-error" id="name-error" hidden></p>
-          </div>
-
-          <div class="field" id="url-field">
-            <label for="url-input">YouTube link</label>
-            <div class="input-shell">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <rect x="2.5" y="5" width="19" height="14" rx="4.5"/>
-                <path d="m10 8.8 5 3.2-5 3.2V8.8Z" class="icon-fill"/>
-              </svg>
-              <input id="url-input" name="url" type="url" inputmode="url" placeholder="Paste a YouTube link" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="url-error">
-            </div>
-            <p class="field-error" id="url-error" hidden></p>
-          </div>
-
-          <div class="link-preview" id="link-preview" hidden>
-            <img id="preview-art" alt="" decoding="async">
-            <div class="link-preview-copy">
-              <strong>YouTube link detected</strong>
-              <span>We&rsquo;ll fetch the title and length when you add it.</span>
-            </div>
-            <svg class="link-preview-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="m5 12.5 4.3 4.3L19 7"/>
-            </svg>
-          </div>
-
-          <p class="form-error" id="form-error" role="alert" hidden></p>
-
-          <button class="add-button" id="add-button" type="submit">
-            <span class="add-button-label">Add to the queue</span>
-            <span class="spinner" aria-hidden="true"></span>
-            <span class="add-button-icon" aria-hidden="true">
+      <div class="radio-side">
+        <aside class="share-card glass-card reveal reveal-delay-1" aria-labelledby="share-title">
+          <div class="share-topline">
+            <p class="card-kicker">ADD TO THE QUEUE</p>
+            <span class="share-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" focusable="false">
-                <path d="M6 18 18 6M8 6h10v10"/>
+                <path d="M12 5v14M5 12h14"/>
               </svg>
             </span>
-          </button>
+          </div>
+          <h2 id="share-title">What&rsquo;s next on the aux?</h2>
+          <p class="share-sub">Paste a YouTube link. We&rsquo;ll line it up for everyone in the house.</p>
 
-          <p class="form-foot">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <rect x="5" y="10.5" width="14" height="10" rx="3"/>
-              <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/>
-            </svg>
-            <span>No skip button, no queue-jumping. Your pick plays in turn, then the whole queue loops.</span>
-          </p>
-        </form>
-      </aside>
+          <form id="add-form" novalidate autocomplete="off">
+            <div class="field" id="url-field">
+              <div class="field-label-line">
+                <label for="url-input">YouTube link</label>
+                <span class="share-as">Adding as <strong id="share-as-name">you</strong></span>
+              </div>
+              <div class="input-shell">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <rect x="2.5" y="5" width="19" height="14" rx="4.5"/>
+                  <path d="m10 8.8 5 3.2-5 3.2V8.8Z" class="icon-fill"/>
+                </svg>
+                <input id="url-input" name="url" type="url" inputmode="url" placeholder="Paste a YouTube link" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="url-error">
+              </div>
+              <p class="field-error" id="url-error" hidden></p>
+            </div>
+
+            <div class="link-preview" id="link-preview" hidden>
+              <img id="preview-art" alt="" decoding="async">
+              <div class="link-preview-copy">
+                <strong>YouTube link detected</strong>
+                <span>We&rsquo;ll fetch the title and length when you add it.</span>
+              </div>
+              <svg class="link-preview-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="m5 12.5 4.3 4.3L19 7"/>
+              </svg>
+            </div>
+
+            <p class="form-error" id="form-error" role="alert" hidden></p>
+
+            <button class="add-button" id="add-button" type="submit">
+              <span class="add-button-label">Add to the queue</span>
+              <span class="spinner" aria-hidden="true"></span>
+              <span class="add-button-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" focusable="false">
+                  <path d="M6 18 18 6M8 6h10v10"/>
+                </svg>
+              </span>
+            </button>
+
+            <p class="form-foot">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="5" y="10.5" width="14" height="10" rx="3"/>
+                <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/>
+              </svg>
+              <span>No skip button, no queue-jumping. Your pick plays in turn, then the whole queue loops.</span>
+            </p>
+          </form>
+        </aside>
+
+        <aside class="leaderboard top-profiles-board reveal reveal-delay-1" aria-labelledby="top-profiles-title">
+          <header class="board-head">
+            <h2 id="top-profiles-title">Top Profiles</h2>
+            <p>Only Last One Week</p>
+          </header>
+          <ol class="board-list" id="top-profiles-list"></ol>
+          <p class="board-empty" id="top-profiles-empty" hidden>Share a song to get on the board. Profiles are ranked by the likes your songs collect this week.</p>
+        </aside>
+      </div>
     </section>
 
-    <section class="lower-grid" aria-label="Queue and house information">
+    <section class="lower-grid" aria-label="Queue, public chat, and top songs">
       <article class="queue-card glass-card reveal reveal-delay-2" aria-labelledby="queue-title">
         <header class="section-head">
           <div>
@@ -274,6 +302,28 @@
             Loops automatically
           </span>
         </header>
+
+        <div class="admin-bar" id="admin-bar" hidden>
+          <span class="admin-bar-label">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 3 5 6v5c0 4.5 2.8 8.1 7 10 4.2-1.9 7-5.5 7-10V6l-7-3Z"/>
+              <path d="m9 12 2 2 4-4"/>
+            </svg>
+            Host controls
+          </span>
+          <button class="admin-button" id="admin-skip-button" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="m5 5 10 7-10 7V5ZM19 5v14"/>
+            </svg>
+            Skip current
+          </button>
+          <button class="admin-button danger" id="admin-clear-button" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M4 7h16M9 7V4h6v3M6.5 7l.8 13h9.4l.8-13M10 11v5M14 11v5"/>
+            </svg>
+            Clear queue
+          </button>
+        </div>
 
         <ol class="queue-list" id="queue-list" aria-live="off"></ol>
 
@@ -296,55 +346,44 @@
         </footer>
       </article>
 
-      <aside class="side-stack">
-        <article class="reset-card glass-card reveal reveal-delay-3" aria-labelledby="reset-title">
-          <div class="reset-topline">
-            <p class="card-kicker">DAILY REFRESH</p>
-            <span class="reset-icon" aria-hidden="true">
+      <div class="lower-side">
+        <article class="chat-card glass-card reveal reveal-delay-2" aria-labelledby="chat-title">
+          <header class="chat-head">
+            <div>
+              <p class="card-kicker">24H CHAT</p>
+              <h2 id="chat-title">Public Chat</h2>
+              <p class="chat-sub">Chat clears itself in 24 hours.</p>
+            </div>
+            <span class="chat-head-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" focusable="false">
-                <circle cx="12" cy="12" r="4"/>
-                <path d="M12 2v2.2M12 19.8V22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2 12h2.2M19.8 12H22M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+                <path d="M20 11.5a8 8 0 0 1-8.5 8 9 9 0 0 1-3.3-.7L4 20l1.2-4.1A8 8 0 1 1 20 11.5Z"/>
+                <path d="M8.5 10.5h7M8.5 14h4.5"/>
               </svg>
             </span>
-          </div>
-          <h2 id="reset-title">A clean slate at <span id="reset-hour-label">6:00 AM.</span></h2>
-          <div class="countdown" aria-label="Time until the next queue reset">
-            <div class="countdown-unit"><strong id="reset-hours">00</strong><span>HRS</span></div>
-            <i aria-hidden="true">:</i>
-            <div class="countdown-unit"><strong id="reset-minutes">00</strong><span>MIN</span></div>
-            <i aria-hidden="true">:</i>
-            <div class="countdown-unit"><strong id="reset-seconds">00</strong><span>SEC</span></div>
-          </div>
-          <p class="reset-copy">The queue clears itself every morning, <span id="reset-timezone-label">Sri Lanka time</span>. No leftovers, no stale aux.</p>
+          </header>
+          <div class="chat-list" id="chat-list" aria-live="polite"></div>
+          <p class="chat-empty" id="chat-empty">No messages yet. Say hi to the room.</p>
+          <form class="chat-form" id="chat-form" novalidate>
+            <label class="sr-only" for="chat-input">Message the room</label>
+            <input id="chat-input" name="body" type="text" maxlength="240" placeholder="Say something to the room…" autocomplete="off" aria-describedby="chat-error">
+            <button class="chat-send" id="chat-send-button" type="submit" aria-label="Send message" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M5 12h14M13 6l6 6-6 6"/>
+              </svg>
+            </button>
+          </form>
+          <p class="field-error chat-error" id="chat-error" role="alert" hidden></p>
         </article>
 
-        <article class="rules-card glass-card reveal reveal-delay-3">
-          <p class="card-kicker">HOUSE RULES</p>
-          <ol class="rules-list">
-            <li>
-              <span class="rule-number">01</span>
-              <div>
-                <strong>Everybody adds.</strong>
-                <p>One YouTube link puts your pick in the lineup.</p>
-              </div>
-            </li>
-            <li>
-              <span class="rule-number">02</span>
-              <div>
-                <strong>Everybody hears it together.</strong>
-                <p>Playback follows the room clock, right in your browser.</p>
-              </div>
-            </li>
-            <li>
-              <span class="rule-number">03</span>
-              <div>
-                <strong>Nobody skips.</strong>
-                <p>The queue plays in order, then loops back to the top.</p>
-              </div>
-            </li>
-          </ol>
-        </article>
-      </aside>
+        <aside class="leaderboard top-songs-board reveal reveal-delay-2" aria-labelledby="top-songs-title">
+          <header class="board-head">
+            <h2 id="top-songs-title">Top Song</h2>
+            <p>Only Last One Week</p>
+          </header>
+          <ol class="board-list" id="top-songs-list"></ol>
+          <p class="board-empty" id="top-songs-empty" hidden>No liked songs yet this week. Tap the heart on a song to start the chart.</p>
+        </aside>
+      </div>
     </section>
   </main>
 
@@ -359,6 +398,83 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
   <div class="sr-only" id="live-status" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog class="modal-dialog confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="confirm-body">
+      <button class="dialog-close" id="confirm-close" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+      <span class="confirm-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" focusable="false">
+          <path d="M12 8v5M12 17h.01"/>
+          <path d="M10.3 4.7 2.7 18a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.7a2 2 0 0 0-3.4 0Z"/>
+        </svg>
+      </span>
+      <p class="card-kicker">HOST ACTION</p>
+      <h2 id="confirm-title">Are you sure?</h2>
+      <p id="confirm-message"></p>
+      <div class="confirm-actions">
+        <button class="dialog-button" id="confirm-cancel" type="button">Cancel</button>
+        <button class="dialog-button danger" id="confirm-ok" type="button">Confirm</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="modal-dialog account-dialog" id="account-dialog" aria-labelledby="account-title">
+    <form class="account-form" id="account-form" novalidate>
+      <button class="dialog-close" id="account-close-button" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+      <p class="card-kicker">YOUR ACCOUNT</p>
+      <h2 id="account-title">Account settings</h2>
+      <p class="account-sub">Update how your name appears on new songs or change your password.</p>
+
+      <div class="account-grid">
+        <div class="field">
+          <label for="account-name-input">Display name</label>
+          <div class="input-shell">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.7"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg>
+            <input id="account-name-input" type="text" maxlength="32" autocomplete="name">
+          </div>
+          <p class="field-error" id="account-name-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="account-email-input">Email <span class="optional">optional</span></label>
+          <div class="input-shell">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>
+            <input id="account-email-input" type="email" autocomplete="email" autocapitalize="none" spellcheck="false">
+          </div>
+          <p class="field-error" id="account-email-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="account-current-password">Current password</label>
+          <div class="input-shell">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg>
+            <input id="account-current-password" type="password" autocomplete="current-password" placeholder="Required for email or password changes">
+          </div>
+          <p class="field-error" id="account-current-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="account-new-password">New password <span class="optional">optional</span></label>
+          <div class="input-shell">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg>
+            <input id="account-new-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Leave blank to keep current">
+          </div>
+          <p class="field-error" id="account-new-error" hidden></p>
+        </div>
+      </div>
+
+      <p class="form-error" id="account-form-error" role="alert" hidden></p>
+      <div class="account-actions">
+        <button class="account-logout" id="account-logout-button" type="button">Log out</button>
+        <button class="account-save" id="account-save-button" type="submit">
+          <span>Save changes</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </div>
+      <p class="account-hint">Current password is needed only when changing your email or password.</p>
+    </form>
+  </dialog>
 
   <noscript>
     <div class="noscript">Boys House Party needs JavaScript to sync playback in your browser. Please enable it and reload.</div>

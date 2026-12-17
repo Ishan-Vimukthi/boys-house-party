@@ -104,14 +104,73 @@ def app_factory(tmp_path, clock, fake_metadata):
 
 @pytest.fixture
 def app(app_factory):
-    return app_factory()
+    app = app_factory()
+    setup_admin_client(app)
+    return app
 
 
 @pytest.fixture
 def client(app):
-    return app.test_client()
+    return register_user_client(app, "Tester")
+
+
+@pytest.fixture
+def admin_client(app):
+    return login_user_client(
+        app, DEFAULT_ADMIN["username"], DEFAULT_ADMIN["password"]
+    )
+
+
+@pytest.fixture
+def new_user_client(app):
+    def factory(display_name, *, username=None, password=DEFAULT_USER_PASSWORD):
+        return register_user_client(
+            app, display_name, username=username, password=password
+        )
+
+    return factory
 
 
 @pytest.fixture
 def radio(app):
     return app.extensions["radio"]
+
+
+DEFAULT_ADMIN = {
+    "username": "host",
+    "display_name": "Host",
+    "password": "AdminPass123!",
+}
+DEFAULT_USER_PASSWORD = "UserPass123!"
+
+
+def setup_admin_client(app, **overrides):
+    payload = {**DEFAULT_ADMIN, **overrides}
+    client = app.test_client()
+    response = client.post("/api/auth/setup", json=payload)
+    assert response.status_code == 201, response.get_json()
+    return client
+
+
+def register_user_client(app, display_name, *, username=None, password=DEFAULT_USER_PASSWORD):
+    counter = app.extensions.setdefault("_test_user_counter", itertools.count(1))
+    client = app.test_client()
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "display_name": display_name,
+            "username": username or f"member{next(counter)}",
+            "password": password,
+        },
+    )
+    assert response.status_code == 201, response.get_json()
+    return client
+
+
+def login_user_client(app, identifier, password):
+    client = app.test_client()
+    response = client.post(
+        "/api/auth/login", json={"identifier": identifier, "password": password}
+    )
+    assert response.status_code == 200, response.get_json()
+    return client

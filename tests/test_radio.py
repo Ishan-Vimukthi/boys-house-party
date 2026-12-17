@@ -15,11 +15,25 @@ from conftest import FakeClock, ms
 
 
 TZ = ZoneInfo("Asia/Colombo")
+_users_by_name: dict[tuple[str, str], int] = {}
+
+
+def ensure_user(service, name):
+    key = (service.database_path, name)
+    if key not in _users_by_name:
+        if service.setup_required():
+            service.setup_admin("host", "Host", "AdminPass123!")
+        member_number = (
+            sum(1 for path, _ in _users_by_name if path == service.database_path) + 1
+        )
+        user = service.register_user(name, f"member{member_number}", "UserPass123!")
+        _users_by_name[key] = user["id"]
+    return _users_by_name[key]
 
 
 def add(service, name, video_id, *, at=None, ip=None):
     return service.add_track(
-        name,
+        ensure_user(service, name),
         f"https://www.youtube.com/watch?v={video_id}",
         ip=ip or f"10.0.0.{abs(hash(name)) % 200}",
         now_ms=at,

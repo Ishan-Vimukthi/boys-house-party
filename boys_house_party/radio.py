@@ -13,8 +13,11 @@ from datetime import datetime, time as dt_time, timedelta
 from typing import Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from werkzeug.security import check_password_hash, generate_password_hash
+
 from .db import connect
 from .youtube import (
+    YOUTUBE_ID_RE,
     MetadataUnavailable,
     VideoRejected,
     fetch_youtube_metadata,
@@ -24,6 +27,13 @@ from .youtube import (
 
 
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,24}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+WEEK_MS = 7 * 24 * 60 * 60 * 1000
+CHAT_TTL_MS = 24 * 60 * 60 * 1000
+CHAT_MAX_LENGTH = 240
+CHAT_RATE_LIMIT = 5
+CHAT_RATE_WINDOW_MS = 10 * 1000
 
 
 class RadioError(Exception):
@@ -326,10 +336,15 @@ class RadioService:
         client_id: str | None = None,
         *,
         now_ms: int | None = None,
+        viewer_id: int | None = None,
     ) -> dict:
         now = self._now() if now_ms is None else int(now_ms)
         if client_id is not None and not CLIENT_ID_RE.fullmatch(str(client_id)):
             client_id = None
+        try:
+            viewer_id = int(viewer_id) if viewer_id is not None else None
+        except (TypeError, ValueError):
+            viewer_id = None
         with self._write_transaction() as connection:
             if client_id:
                 connection.execute(
@@ -342,13 +357,45 @@ class RadioService:
                     (now - self.listener_timeout_seconds * 1000,),
                 )
             self._tick_locked(connection, now)
-            return self._snapshot_locked(connection, now)
+            return self._snapshot_locked(connection, now, viewer_id)
 
-    def _snapshot_locked(self, connection: sqlite3.Connection, now: int) -> dict:
+    def _snapshot_locked(
+        self, connection: sqlite3.Connection, now: int, viewer_id: int | None = None
+    ) -> dict:
         state = connection.execute("SELECT * FROM room_state WHERE id = 1").fetchone()
+        week_cutoff = now - WEEK_MS
+        chat_cutoff = now - CHAT_TTL_MS
+        connection.execute(
+            "DELETE FROM chat_messages WHERE created_at_ms < ?", (chat_cutoff,)
+        )
+        connection.execute(
+            "DELETE FROM song_likes WHERE liked_at_ms < ?", (week_cutoff,)
+        )
         rows = connection.execute("SELECT * FROM queue_items ORDER BY id").fetchall()
         items = [self._serialize_item(row) for row in rows]
         by_id = {item["id"]: item for item in items}
+
+        weekly_likes = {
+            row["youtube_id"]: int(row["likes"])
+            for row in connection.execute(
+                "SELECT youtube_id, COUNT(*) AS likes FROM song_likes "
+                "WHERE liked_at_ms >= ? GROUP BY youtube_id",
+                (week_cutoff,),
+            ).fetchall()
+        }
+        viewer_likes: set[str] = set()
+        if viewer_id is not None:
+            viewer_likes = {
+                row["youtube_id"]
+                for row in connection.execute(
+                    "SELECT youtube_id FROM song_likes "
+                    "WHERE user_id = ? AND liked_at_ms >= ?",
+                    (viewer_id, week_cutoff),
+                ).fetchall()
+            }
+        for item in items:
+            item["like_count"] = weekly_likes.get(item["youtube_id"], 0)
+            item["liked"] = item["youtube_id"] in viewer_likes
 
         current = None
         current_id = state["current_item_id"]
@@ -373,6 +420,74 @@ class RadioService:
                 "kind": state["notice_kind"] or "info",
                 "at_ms": int(state["notice_at_ms"] or 0),
             }
+        chat_rows = connection.execute(
+            "SELECT id, display_name, body, created_at_ms FROM ("
+            "SELECT id, display_name, body, created_at_ms FROM chat_messages "
+            "WHERE created_at_ms >= ? ORDER BY id DESC LIMIT 80"
+            ") ORDER BY id ASC",
+            (chat_cutoff,),
+        ).fetchall()
+        chat = [
+            {
+                "id": int(row["id"]),
+                "display_name": row["display_name"],
+                "body": row["body"],
+                "created_at_ms": int(row["created_at_ms"]),
+            }
+            for row in chat_rows
+        ]
+        top_song_rows = connection.execute(
+            "SELECT s.youtube_id, s.title, s.channel, s.thumbnail_url, "
+            "COUNT(*) AS likes FROM song_likes l "
+            "JOIN songs s ON s.youtube_id = l.youtube_id "
+            "WHERE l.liked_at_ms >= ? GROUP BY s.youtube_id "
+            "ORDER BY likes DESC, MAX(l.liked_at_ms) DESC, s.title COLLATE NOCASE "
+            "LIMIT 4",
+            (week_cutoff,),
+        ).fetchall()
+        top_songs = [
+            {
+                "youtube_id": row["youtube_id"],
+                "title": row["title"],
+                "channel": row["channel"],
+                "thumbnail_url": row["thumbnail_url"]
+                or make_thumbnail_url(row["youtube_id"]),
+                "likes": int(row["likes"]),
+            }
+            for row in top_song_rows
+        ]
+        share_rows = connection.execute(
+            "SELECT COALESCE(u.display_name, e.display_name) AS name, e.youtube_id "
+            "FROM song_share_events e LEFT JOIN users u ON u.id = e.user_id "
+            "WHERE e.shared_at_ms >= ?",
+            (week_cutoff,),
+        ).fetchall()
+        profiles: dict[str, dict] = {}
+        for row in share_rows:
+            name = str(row["name"] or "Listener").strip() or "Listener"
+            entry = profiles.setdefault(
+                name.casefold(), {"name": name, "songs": set()}
+            )
+            entry["name"] = name
+            entry["songs"].add(row["youtube_id"])
+        top_profiles = [
+            {
+                "name": entry["name"],
+                "likes": sum(
+                    weekly_likes.get(youtube_id, 0) for youtube_id in entry["songs"]
+                ),
+                "shares": len(entry["songs"]),
+            }
+            for entry in profiles.values()
+        ]
+        top_profiles.sort(
+            key=lambda entry: (
+                -entry["likes"],
+                -entry["shares"],
+                entry["name"].casefold(),
+            )
+        )
+        top_profiles = top_profiles[:4]
         return {
             "server_time_ms": now,
             "revision": int(state["revision"]),
@@ -380,6 +495,11 @@ class RadioService:
             "queue": items,
             "current": current,
             "notice": notice,
+            "chat": chat,
+            "top_songs": top_songs,
+            "top_profiles": top_profiles,
+            "chat_ttl_hours": 24,
+            "top_window_days": 7,
             "next_reset_at_ms": next_reset_ms(now, self.tz, self.reset_hour),
             "last_reset_at_ms": int(state["last_reset_at_ms"]),
             "reset_hour": self.reset_hour,
@@ -425,6 +545,355 @@ class RadioService:
             )
         return name
 
+    # ---------------------------------------------------------- accounts + auth
+    @staticmethod
+    def _public_user(row: sqlite3.Row) -> dict:
+        return {
+            "id": int(row["id"]),
+            "username": row["username"],
+            "display_name": row["display_name"],
+            "email": row["email"] or "",
+            "role": row["role"],
+            "created_at_ms": int(row["created_at_ms"]),
+        }
+
+    def _clean_display_name(self, raw_name, field: str = "display_name") -> str:
+        try:
+            return self.clean_name(raw_name)
+        except RadioError as error:
+            raise RadioError(
+                error.message,
+                status=error.status,
+                code=error.code,
+                field=field,
+            ) from error
+
+    @staticmethod
+    def _clean_username(raw_username) -> str:
+        if not isinstance(raw_username, str):
+            raise RadioError("Choose a username.", field="username")
+        username = raw_username.strip().lower()
+        if not USERNAME_RE.fullmatch(username):
+            raise RadioError(
+                "Username must be 3–24 characters using letters, numbers, dots, "
+                "dashes or underscores.",
+                field="username",
+            )
+        return username
+
+    @staticmethod
+    def _clean_password(raw_password, field: str = "password") -> str:
+        if not isinstance(raw_password, str) or not (
+            8 <= len(raw_password) <= 128
+        ):
+            raise RadioError("Password must be 8–128 characters.", field=field)
+        return raw_password
+
+    @staticmethod
+    def _clean_email(raw_email) -> str:
+        if raw_email is None:
+            return ""
+        if not isinstance(raw_email, str):
+            raise RadioError(
+                "Enter a valid email address or leave it blank.", field="email"
+            )
+        email = raw_email.strip().lower()
+        if email and (len(email) > 254 or not EMAIL_RE.fullmatch(email)):
+            raise RadioError(
+                "Enter a valid email address or leave it blank.", field="email"
+            )
+        return email
+
+    def get_user(self, user_id) -> dict | None:
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            return None
+        connection = connect(self.database_path)
+        try:
+            row = connection.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            return self._public_user(row) if row is not None else None
+        finally:
+            connection.close()
+
+    def _require_user_locked(
+        self, connection: sqlite3.Connection, user_id
+    ) -> sqlite3.Row:
+        row = None
+        try:
+            row = connection.execute(
+                "SELECT * FROM users WHERE id = ?", (int(user_id),)
+            ).fetchone()
+        except (TypeError, ValueError):
+            row = None
+        if row is None:
+            raise RadioError(
+                "Please log in to continue.", status=401, code="auth_required"
+            )
+        return row
+
+    def _require_admin_locked(
+        self, connection: sqlite3.Connection, user_id
+    ) -> sqlite3.Row:
+        row = self._require_user_locked(connection, user_id)
+        if row["role"] != "admin":
+            raise RadioError(
+                "Only the host admin can do that.",
+                status=403,
+                code="admin_required",
+            )
+        return row
+
+    def setup_required(self) -> bool:
+        connection = connect(self.database_path)
+        try:
+            row = connection.execute(
+                "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"
+            ).fetchone()
+            return row is None
+        finally:
+            connection.close()
+
+    def setup_admin(
+        self,
+        username,
+        display_name,
+        password,
+        email=None,
+        *,
+        now_ms: int | None = None,
+    ) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        username_clean = self._clean_username(username)
+        display_clean = self._clean_display_name(display_name)
+        password_clean = self._clean_password(password)
+        email_clean = self._clean_email(email)
+        password_hash = generate_password_hash(password_clean)
+        with self._write_transaction() as connection:
+            existing_admin = connection.execute(
+                "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"
+            ).fetchone()
+            if existing_admin is not None:
+                raise RadioError(
+                    "The admin account is already set up. Please log in.",
+                    status=409,
+                    code="setup_complete",
+                )
+            if connection.execute(
+                "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE",
+                (username_clean,),
+            ).fetchone() is not None:
+                raise RadioError(
+                    "That username is already taken.",
+                    status=409,
+                    code="username_taken",
+                    field="username",
+                )
+            if email_clean and connection.execute(
+                "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE",
+                (email_clean,),
+            ).fetchone() is not None:
+                raise RadioError(
+                    "That email is already registered.",
+                    status=409,
+                    code="email_taken",
+                    field="email",
+                )
+            cursor = connection.execute(
+                "INSERT INTO users "
+                "(username, display_name, email, password_hash, role, "
+                "created_at_ms, updated_at_ms, last_login_at_ms) "
+                "VALUES (?, ?, ?, ?, 'admin', ?, ?, ?)",
+                (
+                    username_clean,
+                    display_clean,
+                    email_clean or None,
+                    password_hash,
+                    now,
+                    now,
+                    now,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM users WHERE id = ?", (int(cursor.lastrowid),)
+            ).fetchone()
+            return self._public_user(row)
+
+    def register_user(
+        self,
+        display_name,
+        username,
+        password,
+        email=None,
+        *,
+        now_ms: int | None = None,
+    ) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        display_clean = self._clean_display_name(display_name)
+        username_clean = self._clean_username(username)
+        password_clean = self._clean_password(password)
+        email_clean = self._clean_email(email)
+        password_hash = generate_password_hash(password_clean)
+        with self._write_transaction() as connection:
+            if connection.execute(
+                "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"
+            ).fetchone() is None:
+                raise RadioError(
+                    "The room host still needs to finish setting up the admin account.",
+                    status=409,
+                    code="setup_required",
+                )
+            if connection.execute(
+                "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE",
+                (username_clean,),
+            ).fetchone() is not None:
+                raise RadioError(
+                    "That username is already taken.",
+                    status=409,
+                    code="username_taken",
+                    field="username",
+                )
+            if email_clean and connection.execute(
+                "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE",
+                (email_clean,),
+            ).fetchone() is not None:
+                raise RadioError(
+                    "That email is already registered.",
+                    status=409,
+                    code="email_taken",
+                    field="email",
+                )
+            cursor = connection.execute(
+                "INSERT INTO users "
+                "(username, display_name, email, password_hash, role, "
+                "created_at_ms, updated_at_ms, last_login_at_ms) "
+                "VALUES (?, ?, ?, ?, 'user', ?, ?, ?)",
+                (
+                    username_clean,
+                    display_clean,
+                    email_clean or None,
+                    password_hash,
+                    now,
+                    now,
+                    now,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM users WHERE id = ?", (int(cursor.lastrowid),)
+            ).fetchone()
+            return self._public_user(row)
+
+    def authenticate(
+        self, identifier, password, *, now_ms: int | None = None
+    ) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        if not isinstance(identifier, str) or not isinstance(password, str):
+            raise RadioError(
+                "Enter your username/email and password.",
+                status=401,
+                code="invalid_credentials",
+            )
+        ident = identifier.strip().lower()
+        if not ident or not password:
+            raise RadioError(
+                "Enter your username/email and password.",
+                status=401,
+                code="invalid_credentials",
+            )
+        with self._write_transaction() as connection:
+            row = connection.execute(
+                "SELECT * FROM users WHERE lower(username) = ? "
+                "OR (email IS NOT NULL AND email <> '' AND lower(email) = ?)",
+                (ident, ident),
+            ).fetchone()
+            if row is None or not check_password_hash(row["password_hash"], password):
+                raise RadioError(
+                    "Incorrect username/email or password.",
+                    status=401,
+                    code="invalid_credentials",
+                )
+            connection.execute(
+                "UPDATE users SET last_login_at_ms = ? WHERE id = ?",
+                (now, int(row["id"])),
+            )
+            return self._public_user(row)
+
+    def update_account(
+        self,
+        user_id,
+        *,
+        display_name=None,
+        email=None,
+        current_password=None,
+        new_password=None,
+        now_ms: int | None = None,
+    ) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        new_display = (
+            self._clean_display_name(display_name)
+            if display_name is not None
+            else None
+        )
+        new_email = self._clean_email(email) if email is not None else None
+        new_password_value = None
+        if new_password not in (None, ""):
+            new_password_value = self._clean_password(new_password, field="new_password")
+
+        with self._write_transaction() as connection:
+            user = self._require_user_locked(connection, user_id)
+            uid = int(user["id"])
+            old_email = user["email"] or ""
+            sensitive = (
+                (new_email is not None and new_email != old_email)
+                or new_password_value is not None
+            )
+            if sensitive and (
+                not isinstance(current_password, str)
+                or not check_password_hash(user["password_hash"], current_password)
+            ):
+                raise RadioError(
+                    "Your current password is incorrect.",
+                    status=400,
+                    code="invalid_current_password",
+                    field="current_password",
+                )
+            if new_email:
+                if connection.execute(
+                    "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND id <> ?",
+                    (new_email, uid),
+                ).fetchone() is not None:
+                    raise RadioError(
+                        "That email is already registered.",
+                        status=409,
+                        code="email_taken",
+                        field="email",
+                    )
+            if new_display is not None:
+                connection.execute(
+                    "UPDATE users SET display_name = ?, updated_at_ms = ? WHERE id = ?",
+                    (new_display, now, uid),
+                )
+                connection.execute(
+                    "UPDATE queue_items SET shared_by = ? WHERE shared_by_user_id = ?",
+                    (new_display, uid),
+                )
+            if new_email is not None:
+                connection.execute(
+                    "UPDATE users SET email = ?, updated_at_ms = ? WHERE id = ?",
+                    (new_email or None, now, uid),
+                )
+            if new_password_value is not None:
+                connection.execute(
+                    "UPDATE users SET password_hash = ?, updated_at_ms = ? WHERE id = ?",
+                    (generate_password_hash(new_password_value), now, uid),
+                )
+            row = connection.execute(
+                "SELECT * FROM users WHERE id = ?", (uid,)
+            ).fetchone()
+            return self._public_user(row)
+
     def _assert_can_add_locked(
         self, connection: sqlite3.Connection, now: int, ip_hash: str, youtube_id: str | None = None
     ) -> None:
@@ -458,9 +927,8 @@ class RadioService:
                     field="url",
                 )
 
-    def add_track(self, raw_name, raw_url, *, ip: str = "unknown", now_ms: int | None = None) -> dict:
+    def add_track(self, user_id, raw_url, *, ip: str = "unknown", now_ms: int | None = None) -> dict:
         now = self._now() if now_ms is None else int(now_ms)
-        name = self.clean_name(raw_name)
         try:
             youtube_id = parse_youtube_url(raw_url)
         except ValueError as error:
@@ -472,6 +940,7 @@ class RadioService:
         with self._lock:
             connection = connect(self.database_path)
             try:
+                self._require_user_locked(connection, user_id)
                 self._assert_can_add_locked(connection, now, ip_hash, youtube_id)
             finally:
                 connection.close()
@@ -501,18 +970,23 @@ class RadioService:
 
         with self._write_transaction() as connection:
             self._tick_locked(connection, now)
+            user = self._require_user_locked(connection, user_id)
+            uid = int(user["id"])
+            display_name = user["display_name"]
             self._assert_can_add_locked(connection, now, ip_hash, youtube_id)
             try:
                 cursor = connection.execute(
                     "INSERT INTO queue_items "
-                    "(youtube_id, title, channel, thumbnail_url, shared_by, added_at_ms, duration_seconds) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "(youtube_id, title, channel, thumbnail_url, shared_by, "
+                    "shared_by_user_id, added_at_ms, duration_seconds) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         youtube_id,
                         metadata.title,
                         metadata.channel,
                         metadata.thumbnail_url,
-                        name,
+                        display_name,
+                        uid,
                         now,
                         int(metadata.duration_seconds),
                     ),
@@ -524,6 +998,29 @@ class RadioService:
                     code="duplicate",
                     field="url",
                 ) from error
+            connection.execute(
+                "INSERT INTO songs "
+                "(youtube_id, title, channel, thumbnail_url, last_added_at_ms, added_by_name) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(youtube_id) DO UPDATE SET "
+                "title = excluded.title, channel = excluded.channel, "
+                "thumbnail_url = excluded.thumbnail_url, "
+                "last_added_at_ms = excluded.last_added_at_ms, "
+                "added_by_name = excluded.added_by_name",
+                (
+                    youtube_id,
+                    metadata.title,
+                    metadata.channel,
+                    metadata.thumbnail_url,
+                    now,
+                    display_name,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO song_share_events "
+                "(user_id, display_name, youtube_id, shared_at_ms) VALUES (?, ?, ?, ?)",
+                (uid, display_name, youtube_id, now),
+            )
             connection.execute(
                 "INSERT INTO add_events (ip_hash, created_at_ms) VALUES (?, ?)",
                 (ip_hash, now),
@@ -537,14 +1034,171 @@ class RadioService:
             )
             item_id = int(cursor.lastrowid)
             self._tick_locked(connection, now)
-            item_row = connection.execute(
+            snapshot = self._snapshot_locked(connection, now, uid)
+            item = next(
+                (entry for entry in snapshot["queue"] if entry["id"] == item_id), None
+            )
+            return {"item": item, "state": snapshot}
+
+    # ---------------------------------------------------------- likes + chat + admin
+    def toggle_song_like(
+        self, user_id, youtube_id, *, now_ms: int | None = None
+    ) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        if not isinstance(youtube_id, str) or not YOUTUBE_ID_RE.fullmatch(youtube_id):
+            raise RadioError("That song isn't available to like.", code="invalid_song")
+        with self._write_transaction() as connection:
+            user = self._require_user_locked(connection, user_id)
+            uid = int(user["id"])
+            self._tick_locked(connection, now)
+            if connection.execute(
+                "SELECT 1 FROM songs WHERE youtube_id = ?", (youtube_id,)
+            ).fetchone() is None:
+                raise RadioError(
+                    "That song isn't available to like.",
+                    status=404,
+                    code="song_not_found",
+                )
+            existing = connection.execute(
+                "SELECT 1 FROM song_likes WHERE youtube_id = ? AND user_id = ?",
+                (youtube_id, uid),
+            ).fetchone()
+            if existing is None:
+                connection.execute(
+                    "INSERT INTO song_likes (youtube_id, user_id, liked_at_ms) "
+                    "VALUES (?, ?, ?)",
+                    (youtube_id, uid, now),
+                )
+            else:
+                connection.execute(
+                    "DELETE FROM song_likes WHERE youtube_id = ? AND user_id = ?",
+                    (youtube_id, uid),
+                )
+            connection.execute(
+                "UPDATE room_state SET revision = revision + 1, updated_at_ms = ? WHERE id = 1",
+                (now,),
+            )
+            return self._snapshot_locked(connection, now, uid)
+
+    def send_chat(
+        self, user_id, raw_body, *, now_ms: int | None = None
+    ) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        if not isinstance(raw_body, str):
+            raise RadioError("Write a message first.", field="body")
+        body = " ".join(raw_body.split())
+        if not body:
+            raise RadioError("Write a message first.", field="body")
+        if len(body) > CHAT_MAX_LENGTH:
+            raise RadioError(
+                f"Keep messages to {CHAT_MAX_LENGTH} characters or fewer.",
+                field="body",
+            )
+        with self._write_transaction() as connection:
+            user = self._require_user_locked(connection, user_id)
+            uid = int(user["id"])
+            self._tick_locked(connection, now)
+            recent = connection.execute(
+                "SELECT COUNT(*) FROM chat_messages "
+                "WHERE user_id = ? AND created_at_ms > ?",
+                (uid, now - CHAT_RATE_WINDOW_MS),
+            ).fetchone()[0]
+            if recent >= CHAT_RATE_LIMIT:
+                raise RadioError(
+                    "You're chatting fast — give it a few seconds.",
+                    status=429,
+                    code="chat_slow_down",
+                )
+            connection.execute(
+                "INSERT INTO chat_messages "
+                "(user_id, display_name, body, created_at_ms) VALUES (?, ?, ?, ?)",
+                (uid, user["display_name"], body, now),
+            )
+            connection.execute(
+                "UPDATE room_state SET revision = revision + 1, updated_at_ms = ? WHERE id = 1",
+                (now,),
+            )
+            return self._snapshot_locked(connection, now, uid)
+
+    def admin_clear_queue(self, user_id, *, now_ms: int | None = None) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        with self._write_transaction() as connection:
+            self._require_admin_locked(connection, user_id)
+            self._tick_locked(connection, now)
+            connection.execute("DELETE FROM queue_items")
+            connection.execute("DELETE FROM playback_errors")
+            connection.execute(
+                "UPDATE room_state SET notice_id = notice_id + 1, notice_text = ?, "
+                "notice_kind = 'info', notice_at_ms = ? WHERE id = 1",
+                ("The host cleared the queue. Add the first song!", now),
+            )
+            connection.execute(
+                "UPDATE room_state SET current_item_id = NULL, starts_at_ms = NULL, "
+                "revision = revision + 1, updated_at_ms = ? WHERE id = 1",
+                (now,),
+            )
+            return self._snapshot_locked(connection, now, int(user_id))
+
+    def admin_skip_current(self, user_id, *, now_ms: int | None = None) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        with self._write_transaction() as connection:
+            self._require_admin_locked(connection, user_id)
+            self._tick_locked(connection, now)
+            state = connection.execute(
+                "SELECT * FROM room_state WHERE id = 1"
+            ).fetchone()
+            current_id = state["current_item_id"]
+            if current_id is None:
+                raise RadioError(
+                    "There's nothing playing to skip yet.",
+                    status=409,
+                    code="nothing_playing",
+                )
+            self._advance_locked(
+                connection, now, int(current_id), retire_current=False
+            )
+            return self._snapshot_locked(connection, now, int(user_id))
+
+    def admin_delete_item(
+        self, user_id, item_id, *, now_ms: int | None = None
+    ) -> dict:
+        now = self._now() if now_ms is None else int(now_ms)
+        try:
+            item_id = int(item_id)
+        except (TypeError, ValueError) as error:
+            raise RadioError("Invalid item_id.", code="invalid_item") from error
+        with self._write_transaction() as connection:
+            self._require_admin_locked(connection, user_id)
+            self._tick_locked(connection, now)
+            item = connection.execute(
                 "SELECT * FROM queue_items WHERE id = ?", (item_id,)
             ).fetchone()
-            snapshot = self._snapshot_locked(connection, now)
-            return {
-                "item": self._serialize_item(item_row),
-                "state": snapshot,
-            }
+            if item is None:
+                raise RadioError(
+                    "That song has already left the queue.",
+                    status=404,
+                    code="not_found",
+                )
+            state = connection.execute(
+                "SELECT * FROM room_state WHERE id = 1"
+            ).fetchone()
+            if state["current_item_id"] == item_id:
+                self._advance_locked(
+                    connection, now, item_id, retire_current=True
+                )
+            else:
+                connection.execute(
+                    "DELETE FROM playback_errors WHERE item_id = ?", (item_id,)
+                )
+                connection.execute(
+                    "DELETE FROM queue_items WHERE id = ?", (item_id,)
+                )
+                connection.execute(
+                    "UPDATE room_state SET revision = revision + 1, "
+                    "updated_at_ms = ? WHERE id = 1",
+                    (now,),
+                )
+            return self._snapshot_locked(connection, now, int(user_id))
 
     # ----------------------------------------------------- player error reports
     def report_player_error(
@@ -554,6 +1208,7 @@ class RadioService:
         error_code,
         *,
         now_ms: int | None = None,
+        viewer_id: int | None = None,
     ) -> dict:
         now = self._now() if now_ms is None else int(now_ms)
         try:
@@ -574,12 +1229,12 @@ class RadioService:
             self._tick_locked(connection, now)
             state = connection.execute("SELECT * FROM room_state WHERE id = 1").fetchone()
             if state["current_item_id"] != item_id:
-                return self._snapshot_locked(connection, now)
+                return self._snapshot_locked(connection, now, viewer_id)
             exists = connection.execute(
                 "SELECT 1 FROM queue_items WHERE id = ?", (item_id,)
             ).fetchone()
             if exists is None:
-                return self._snapshot_locked(connection, now)
+                return self._snapshot_locked(connection, now, viewer_id)
             connection.execute(
                 "INSERT INTO playback_errors (item_id, client_id, code, reported_at_ms) "
                 "VALUES (?, ?, ?, ?) "
@@ -588,4 +1243,4 @@ class RadioService:
                 (item_id, str(client_id), code, now),
             )
             self._tick_locked(connection, now)
-            return self._snapshot_locked(connection, now)
+            return self._snapshot_locked(connection, now, viewer_id)
