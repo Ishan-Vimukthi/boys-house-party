@@ -30,7 +30,11 @@ USER_AGENT = (
 # The public web-player key and client version used by youtube.com itself.
 # These are not secrets. Metadata is still best-effort and has an oEmbed check.
 INNERTUBE_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
-INNERTUBE_CLIENT_VERSION = "2.20240726.00.00"
+INNERTUBE_CLIENT_VERSION = "2.20261216.00.00"
+ANDROID_CLIENT_VERSION = "20.10.38"
+ANDROID_USER_AGENT = (
+    "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
+)
 INNERTUBE_URL = (
     "https://www.youtube.com/youtubei/v1/player"
     f"?prettyPrint=false&key={INNERTUBE_KEY}"
@@ -150,15 +154,23 @@ def _pick_thumbnail(details: dict, video_id: str) -> str:
     return best or make_thumbnail_url(video_id)
 
 
-def _request_json(url: str, *, timeout: float, data: bytes | None = None) -> dict:
-    headers = {
+def _request_json(
+    url: str,
+    *,
+    timeout: float,
+    data: bytes | None = None,
+    headers: dict[str, str] | None = None,
+) -> dict:
+    request_headers = {
         "User-Agent": USER_AGENT,
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
     }
     if data is not None:
-        headers["Content-Type"] = "application/json"
-    request = urllib.request.Request(url, data=data, headers=headers)
+        request_headers["Content-Type"] = "application/json"
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(url, data=data, headers=request_headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         raw = response.read(2_000_000).decode("utf-8", "replace")
     parsed = json.loads(raw)
@@ -167,24 +179,7 @@ def _request_json(url: str, *, timeout: float, data: bytes | None = None) -> dic
     return parsed
 
 
-def _lookup_innertube(video_id: str, timeout: float) -> LookupResult:
-    payload = json.dumps(
-        {
-            "context": {
-                "client": {
-                    "clientName": "WEB",
-                    "clientVersion": INNERTUBE_CLIENT_VERSION,
-                    "hl": "en",
-                }
-            },
-            "videoId": video_id,
-        }
-    ).encode("utf-8")
-    try:
-        data = _request_json(INNERTUBE_URL, timeout=timeout, data=payload)
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
-        return LookupResult(kind="error", detail="inner-tube request failed")
-
+def _lookup_result_from_player(data: dict, video_id: str) -> LookupResult:
     details = data.get("videoDetails")
     playability = data.get("playabilityStatus") or {}
     if isinstance(details, dict) and details.get("videoId") == video_id:
@@ -221,6 +216,116 @@ def _lookup_innertube(video_id: str, timeout: float) -> LookupResult:
     return LookupResult(kind="error", detail="YouTube returned no video details.")
 
 
+def _lookup_innertube(video_id: str, timeout: float) -> LookupResult:
+    payload = json.dumps(
+        {
+            "context": {
+                "client": {
+                    "clientName": "WEB",
+                    "clientVersion": INNERTUBE_CLIENT_VERSION,
+                    "hl": "en",
+                }
+            },
+            "videoId": video_id,
+        }
+    ).encode("utf-8")
+    try:
+        data = _request_json(INNERTUBE_URL, timeout=timeout, data=payload)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
+        return LookupResult(kind="error", detail="inner-tube request failed")
+    return _lookup_result_from_player(data, video_id)
+
+
+def _lookup_innertube_android(video_id: str, timeout: float) -> LookupResult:
+    """A second client often succeeds when YouTube throttles the web client."""
+
+    payload = json.dumps(
+        {
+            "context": {
+                "client": {
+                    "clientName": "ANDROID",
+                    "clientVersion": ANDROID_CLIENT_VERSION,
+                    "androidSdkVersion": 34,
+                    "hl": "en",
+                }
+            },
+            "videoId": video_id,
+        }
+    ).encode("utf-8")
+    headers = {
+        "User-Agent": ANDROID_USER_AGENT,
+        "X-YouTube-Client-Name": "3",
+        "X-YouTube-Client-Version": ANDROID_CLIENT_VERSION,
+    }
+    try:
+        data = _request_json(
+            INNERTUBE_URL, timeout=timeout, data=payload, headers=headers
+        )
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
+        return LookupResult(kind="error", detail="android inner-tube request failed")
+    return _lookup_result_from_player(data, video_id)
+
+
+def _parse_watch_page(html: str, video_id: str) -> LookupResult:
+    """Read the player response embedded in a regular YouTube watch page."""
+
+    if not isinstance(html, str) or not html:
+        return LookupResult(kind="error", detail="empty watch page")
+    marker = re.search(r"ytInitialPlayerResponse\s*=\s*", html)
+    if marker is not None:
+        opening = html.find("{", marker.end())
+        if opening != -1:
+            try:
+                data, _ = json.JSONDecoder().raw_decode(html[opening:])
+            except (TypeError, ValueError):
+                data = None
+            if isinstance(data, dict):
+                return _lookup_result_from_player(data, video_id)
+    return LookupResult(kind="error", detail="watch page exposed no video details")
+
+
+def _lookup_watch_page(video_id: str, timeout: float) -> LookupResult:
+    url = f"https://www.youtube.com/watch?v={video_id}&hl=en"
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        # Avoid the EU consent interstitial, which would hide the player data.
+        "Cookie": "CONSENT=YES+1; SOCS=CAI",
+    }
+    try:
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            html = response.read(3_000_000).decode("utf-8", "replace")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return LookupResult(kind="error", detail="watch page request failed")
+    return _parse_watch_page(html, video_id)
+
+
+def _lookup_fallback(video_id: str, timeout: float) -> LookupResult:
+    """Try the watch page and the Android client when the web lookup is blocked."""
+
+    timeout = max(0.5, float(timeout))
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="bhp-meta-fallback") as pool:
+        watch_future = pool.submit(_lookup_watch_page, video_id, timeout)
+        android_future = pool.submit(_lookup_innertube_android, video_id, timeout)
+        results: list[LookupResult] = []
+        for future in (watch_future, android_future):
+            try:
+                results.append(future.result(timeout=timeout + 1.0))
+            except Exception:
+                results.append(
+                    LookupResult(kind="error", detail="fallback lookup failed")
+                )
+    for result in results:
+        if result.kind == "ok" and result.duration_seconds:
+            return result
+    for result in results:
+        if result.kind == "rejected":
+            return result
+    return LookupResult(kind="error", detail="fallback lookups returned no details")
+
+
 def _lookup_oembed(video_id: str, timeout: float) -> LookupResult:
     watch_url = f"https://www.youtube.com/watch?v={video_id}"
     url = (
@@ -252,6 +357,16 @@ def _lookup_oembed(video_id: str, timeout: float) -> LookupResult:
     )
 
 
+def _metadata_from_lookup(video_id: str, result: LookupResult) -> VideoMetadata:
+    return VideoMetadata(
+        video_id=video_id,
+        title=result.title,
+        channel=result.channel,
+        duration_seconds=int(result.duration_seconds),
+        thumbnail_url=result.thumbnail_url or make_thumbnail_url(video_id),
+    )
+
+
 def fetch_youtube_metadata(video_id: str, timeout: float = 5.0) -> VideoMetadata:
     """Look up title, channel, and duration.
 
@@ -274,16 +389,19 @@ def fetch_youtube_metadata(video_id: str, timeout: float = 5.0) -> VideoMetadata
 
     if oembed.kind == "rejected":
         raise VideoRejected(oembed.detail)
+    if inner.kind == "ok" and inner.duration_seconds:
+        return _metadata_from_lookup(video_id, inner)
+
+    # YouTube sometimes rejects the web-player lookup (especially from data
+    # centre IPs) even though the video is public and embeddable. Try the
+    # watch page and the Android client before treating it as unavailable.
+    fallback = _lookup_fallback(video_id, timeout)
+    if fallback.kind == "ok" and fallback.duration_seconds:
+        return _metadata_from_lookup(video_id, fallback)
+    if fallback.kind == "rejected":
+        raise VideoRejected(fallback.detail)
     if inner.kind == "rejected":
         raise VideoRejected(inner.detail)
-    if inner.kind != "ok" or not inner.duration_seconds:
-        raise MetadataUnavailable(
-            "YouTube didn't share that video's details just now. Please try again."
-        )
-    return VideoMetadata(
-        video_id=video_id,
-        title=inner.title,
-        channel=inner.channel,
-        duration_seconds=int(inner.duration_seconds),
-        thumbnail_url=inner.thumbnail_url or make_thumbnail_url(video_id),
+    raise MetadataUnavailable(
+        "YouTube didn't share that video's details just now. Please try again."
     )

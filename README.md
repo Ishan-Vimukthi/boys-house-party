@@ -165,6 +165,7 @@ The player is the official YouTube IFrame Player API, placed behind the artwork 
 ### About YouTube playback
 
 - **No YouTube Data API key is needed.** Title, channel, best thumbnail, and duration come from YouTube's public web-player metadata after an oEmbed availability check. If YouTube cannot be reached, adding fails with a retryable `503` instead of queuing an unknown-duration track.
+- **Metadata lookups are defended against data-centre throttling.** If YouTube's web-player lookup rejects a public video from the server's IP, the app retries through the video's regular watch page and the Android player client before reporting it as unavailable.
 - **Embedding restrictions are common for official music videos.** When the IFrame player reports an error (`101`, `150`, `100`, `2`, or `5`), the browser reports it. After two distinct listeners report it, or eight seconds with a single listener, the room retires that track, moves on, and shows a toast.
 - **YouTube ads** are controlled by YouTube/video owners and can briefly interrupt sync. The page realigns the song after an interruption.
 - **Audio needs one tap per page load.** The player starts muted in sync; **Tap to listen live** unmutes it without interrupting room timing. Volume and mute stay local to each browser.

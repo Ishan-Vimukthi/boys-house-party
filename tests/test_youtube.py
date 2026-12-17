@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import boys_house_party.youtube as youtube
@@ -87,9 +89,15 @@ def test_pick_thumbnail_falls_back_to_static_thumbnail():
     ) == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
 
 
-def _patch_lookups(monkeypatch, *, inner, oembed):
+def _patch_lookups(monkeypatch, *, inner, oembed, fallback=None):
     monkeypatch.setattr(youtube, "_lookup_innertube", lambda video_id, timeout: inner)
     monkeypatch.setattr(youtube, "_lookup_oembed", lambda video_id, timeout: oembed)
+    monkeypatch.setattr(
+        youtube,
+        "_lookup_fallback",
+        lambda video_id, timeout: fallback
+        or youtube.LookupResult(kind="error", detail="fallback skipped"),
+    )
 
 
 def test_fetch_metadata_returns_inner_metadata(monkeypatch):
@@ -148,6 +156,117 @@ def test_fetch_metadata_raises_retryable_error_without_duration(monkeypatch):
     )
     with pytest.raises(youtube.MetadataUnavailable):
         youtube.fetch_youtube_metadata(VIDEO_ID, timeout=1.0)
+
+
+def test_fetch_metadata_uses_fallback_when_web_lookup_is_rejected(monkeypatch):
+    _patch_lookups(
+        monkeypatch,
+        inner=youtube.LookupResult(
+            kind="rejected",
+            detail="That video isn't available to play here.",
+        ),
+        oembed=youtube.LookupResult(kind="ok"),
+        fallback=youtube.LookupResult(
+            kind="ok",
+            title="Fallback song",
+            channel="Fallback artist",
+            duration_seconds=184,
+            thumbnail_url=f"https://i.ytimg.com/vi/{VIDEO_ID}/maxresdefault.webp",
+        ),
+    )
+    meta = youtube.fetch_youtube_metadata(VIDEO_ID, timeout=1.0)
+    assert meta.title == "Fallback song"
+    assert meta.channel == "Fallback artist"
+    assert meta.duration_seconds == 184
+    assert meta.thumbnail_url.endswith("maxresdefault.webp")
+
+
+def test_fetch_metadata_uses_fallback_when_web_lookup_is_unavailable(monkeypatch):
+    _patch_lookups(
+        monkeypatch,
+        inner=youtube.LookupResult(kind="error"),
+        oembed=youtube.LookupResult(kind="ok"),
+        fallback=youtube.LookupResult(
+            kind="ok",
+            title="Fallback song",
+            channel="Fallback artist",
+            duration_seconds=184,
+        ),
+    )
+    meta = youtube.fetch_youtube_metadata(VIDEO_ID, timeout=1.0)
+    assert meta.title == "Fallback song"
+    assert meta.thumbnail_url == f"https://i.ytimg.com/vi/{VIDEO_ID}/hqdefault.jpg"
+
+
+def test_fetch_metadata_reports_fallback_rejection(monkeypatch):
+    _patch_lookups(
+        monkeypatch,
+        inner=youtube.LookupResult(kind="error"),
+        oembed=youtube.LookupResult(kind="ok"),
+        fallback=youtube.LookupResult(
+            kind="rejected", detail="Fallback says this is not embeddable."
+        ),
+    )
+    with pytest.raises(youtube.VideoRejected, match="Fallback says"):
+        youtube.fetch_youtube_metadata(VIDEO_ID, timeout=1.0)
+
+
+def _watch_payload(**details):
+    video_details = {
+        "videoId": VIDEO_ID,
+        "title": "Watch page song",
+        "author": "Watch page channel",
+        "lengthSeconds": "184",
+        "isLiveContent": False,
+        "thumbnail": {
+            "thumbnails": [
+                {
+                    "url": f"https://i.ytimg.com/vi/{VIDEO_ID}/maxresdefault.webp",
+                    "width": 1280,
+                }
+            ]
+        },
+    }
+    video_details.update(details)
+    return {
+        "playabilityStatus": {"status": "LOGIN_REQUIRED"},
+        "videoDetails": video_details,
+    }
+
+
+def test_parse_watch_page_extracts_details_even_if_login_is_required():
+    html = (
+        "<html><script>var ytInitialPlayerResponse = "
+        + json.dumps(_watch_payload())
+        + ";</script></html>"
+    )
+    result = youtube._parse_watch_page(html, VIDEO_ID)
+    assert result.kind == "ok"
+    assert result.title == "Watch page song"
+    assert result.channel == "Watch page channel"
+    assert result.duration_seconds == 184
+    assert result.thumbnail_url.endswith("maxresdefault.webp")
+
+
+def test_parse_watch_page_rejects_live_stream():
+    html = (
+        "var ytInitialPlayerResponse = "
+        + json.dumps(_watch_payload(isLiveContent=True))
+        + ";"
+    )
+    result = youtube._parse_watch_page(html, VIDEO_ID)
+    assert result.kind == "rejected"
+    assert "Live streams" in result.detail
+
+
+def test_parse_watch_page_handles_missing_or_broken_data():
+    assert youtube._parse_watch_page("", VIDEO_ID).kind == "error"
+    assert youtube._parse_watch_page("no player data here", VIDEO_ID).kind == "error"
+    broken = 'var ytInitialPlayerResponse = {"videoDetails": '
+    assert youtube._parse_watch_page(broken, VIDEO_ID).kind == "error"
+    wrong_id = _watch_payload(videoId="dQw4w9WgXcE")
+    broken_id = "var ytInitialPlayerResponse = " + json.dumps(wrong_id) + ";"
+    assert youtube._parse_watch_page(broken_id, VIDEO_ID).kind != "ok"
 
 
 def test_metadata_text_is_normalised_and_bounded():
